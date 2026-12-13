@@ -961,3 +961,8 @@ body.no-sidebar #view-guard .cam-box #manualScanStatus{position:fixed; left:12px
 #uiTip{position:fixed; z-index:9999; left:0; top:0; max-width:280px; padding:8px 11px; background:var(--panel-3); border:1px solid var(--border); border-radius:8px; color:var(--text); font-family:var(--sans); font-size:12px; font-weight:400; line-height:1.45; text-transform:none; letter-spacing:0; box-shadow:0 8px 24px rgba(0,0,0,.5); pointer-events:none; opacity:0; transform:translateY(2px); transition:opacity .12s ease, transform .12s ease;}
 #uiTip.show{opacity:1; transform:none;}
 [data-tip]:not(button):not(a):not(input):not(select):not(textarea):not(.info-tip){cursor:help;}
+
+/* ---- Refresh button ---- */
+@keyframes refreshSpin{to{transform:rotate(360deg);}}
+#refreshAppBtn.spinning svg{animation:refreshSpin .8s linear infinite;}
+#refreshAppBtn:disabled{opacity:.7; cursor:default;}

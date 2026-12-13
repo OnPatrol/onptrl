@@ -1006,6 +1006,7 @@ async function loadProfileAndApp(){
   await loadAllData();
   renderAll();
   subscribeRealtime();
+  startDataAutoRefresh();
   loadCompanyName();
   auditSignIn();
   loadControllerAuditAccess();
@@ -1107,6 +1108,73 @@ async function loadCompanyName(){
 // ---------------- Realtime ----------------
 let realtimeChannel = null;
 let notificationsChannel = null;
+// ---- Keeping patrol data fresh ----
+// Reloads everything a schedule change can touch, redraws, and refreshes the copy saved for offline use.
+// Runs from the Refresh button, from live change notices, when the app comes back to the screen,
+// when signal returns, and on a slow timer as a safety net.
+let configChannel = null, configRefreshTimer = null, dataRefreshing = false, lastDataRefresh = Date.now(), dataAutoRefreshStarted = false;
+function dataSignature(){ return JSON.stringify([sites, checkpoints, routes, schedules, siteShifts, attendance, absences]); }
+function appBusy(){ return !!document.querySelector('.qr-modal-bg.show') || (typeof faceStream !== 'undefined' && !!faceStream); }
+async function refreshAppData(opts){
+  const manual = !!(opts && opts.manual);
+  if (!profile || dataRefreshing) return false;
+  if (offlineMode || navigator.onLine === false){
+    if (manual) showToast('You are offline', 'Showing the last saved schedule.', 'warn');
+    return false;
+  }
+  if (!manual && appBusy()){                               // don't redraw under someone mid-action: try again shortly
+    setTimeout(() => refreshAppData(opts), 5000);
+    return false;
+  }
+  dataRefreshing = true;
+  const btn = document.getElementById('refreshAppBtn');
+  if (btn){ btn.disabled = true; btn.classList.add('spinning'); }
+  const before = dataSignature();
+  try{
+    await loadSites();
+    await loadCheckpoints();
+    await loadRoutes();
+    await loadSchedules();
+    await loadSiteShifts();
+    await loadAttendanceRecent();
+    await loadAbsencesRecent();
+    if (profile.role === 'admin' || profile.role === 'controller') await loadLeaveRecords();
+    const changed = dataSignature() !== before;
+    lastDataRefresh = Date.now();
+    if (changed){
+      renderAll();
+      if (typeof renderGuardPatrolCard === 'function') renderGuardPatrolCard();
+      if (typeof offlineSnapshotSoon === 'function') offlineSnapshotSoon();   // keep the offline copy current too
+      showToast('Updated', 'The latest patrol schedule is now showing.', 'success');
+    } else if (manual){
+      showToast('Up to date', 'Nothing has changed.', 'success');
+    }
+    return changed;
+  }catch(e){
+    console.warn('refresh', e);
+    if (manual) showToast('Could not refresh', 'Check your connection and try again.', 'danger');
+    return false;
+  } finally {
+    dataRefreshing = false;
+    if (btn){ btn.disabled = false; btn.classList.remove('spinning'); }
+  }
+}
+function scheduleConfigRefresh(){
+  clearTimeout(configRefreshTimer);
+  configRefreshTimer = setTimeout(() => refreshAppData(), 1500);   // several saves in a row become one reload
+}
+function startDataAutoRefresh(){
+  if (dataAutoRefreshStarted) return;
+  dataAutoRefreshStarted = true;
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && Date.now() - lastDataRefresh > 20000) refreshAppData();
+  });
+  window.addEventListener('online', () => refreshAppData());
+  setInterval(() => { if (!document.hidden && Date.now() - lastDataRefresh > 90000) refreshAppData(); }, 30000);
+  const btn = document.getElementById('refreshAppBtn');
+  if (btn) btn.addEventListener('click', () => refreshAppData({ manual: true }));
+}
+
 function subscribeRealtime(){
   if (realtimeChannel){ sb.removeChannel(realtimeChannel); realtimeChannel = null; }
   // Guards only subscribe to their own site(s) — otherwise every scan anywhere would be
@@ -1132,6 +1200,17 @@ function subscribeRealtime(){
       }
     })
     .subscribe();
+
+  // Patrol set-up (schedules, routes, checkpoints, shifts, sites): when an admin saves a change, every phone
+  // and screen hears about it within a second or two and reloads - nobody has to press Refresh.
+  if (configChannel){ sb.removeChannel(configChannel); configChannel = null; }
+  if (profile && (profile.role !== 'guard' || guardSiteId)){
+    configChannel = sb.channel('config-live');
+    ['schedules', 'routes', 'checkpoints', 'site_shifts', 'sites'].forEach(table => {
+      configChannel.on('postgres_changes', { event: '*', schema: 'public', table }, scheduleConfigRefresh);
+    });
+    configChannel.subscribe();
+  }
 
   if (notificationsChannel){ sb.removeChannel(notificationsChannel); notificationsChannel = null; }
   if (profile && (profile.role === 'admin' || profile.role === 'controller')){
