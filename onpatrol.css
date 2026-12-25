@@ -966,3 +966,7 @@ body.no-sidebar #view-guard .cam-box #manualScanStatus{position:fixed; left:12px
 @keyframes refreshSpin{to{transform:rotate(360deg);}}
 #refreshAppBtn.spinning svg{animation:refreshSpin .8s linear infinite;}
 #refreshAppBtn:disabled{opacity:.7; cursor:default;}
+
+/* ---- Skipped tags: a round with skips is completed with errors ---- */
+.status-pill.with-errors{background:var(--warn-dim); border-color:rgba(227,161,58,.3); color:var(--warn);}
+.status-pill + .badge.skipped{margin-left:6px;}

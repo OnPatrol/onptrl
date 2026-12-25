@@ -266,7 +266,7 @@ function acceptedScansByTag(){
   if (scanIndexMap && scanIndexRef === scans && scanIndexKey === key) return scanIndexMap;
   const map = new Map();
   for (const s of scans){
-    if (s.result !== 'ACCEPTED' && s.result !== 'SKIPPED') continue;   // a skipped tag is excused, so it counts as done
+    if (s.result !== 'ACCEPTED' && s.result !== 'SKIPPED') continue;   // a skipped tag lets the round finish, but it is NOT a scan - see scannedCps in instanceStatus()
     let arr = map.get(s.qrId);
     if (!arr){ arr = []; map.set(s.qrId, arr); }
     arr.push(s);
@@ -308,6 +308,9 @@ function instanceStatus(inst, at){
   const doneCps = [...new Set(found.map(s => s.qrId))];
   // Tags that are done only because the guard skipped them (no real scan).
   const skippedCps = doneCps.filter(id => !found.some(s => s.qrId === id && s.result === 'ACCEPTED'));
+  // Tags that were really scanned. A skipped tag lets the round finish (doneCps) but never counts as a scan:
+  // a round with any skipped tag is "completed with errors".
+  const scannedCps = doneCps.filter(id => !skippedCps.includes(id));
   const totalCps = cpIds.length;
   const complete = totalCps > 0 && doneCps.length >= totalCps;
   // Expected finish (start + duration), then the grace buffer on top of that before
@@ -344,11 +347,22 @@ function instanceStatus(inst, at){
   // tags land as a late completion instead of being silently rejected. Once truly
   // complete, or once windowEnd passes, scanning stops.
   const scannable = !complete && at >= inst.expectedTime && at < windowEnd;
-  return { status, doneCps, skippedCps, totalCps, cpIds, durationEnd, concludeAt, windowEnd, scannable };
+  return { status, doneCps, scannedCps, skippedCps, withErrors: skippedCps.length > 0, totalCps, cpIds, durationEnd, concludeAt, windowEnd, scannable };
 }
 function nextExpectedCheckpoint(inst){
   const st = instanceStatus(inst, nowMs());
   return st.cpIds.find(id => !st.doneCps.includes(id)) || null;
+}
+// Amber "Skipped" badge for any round with skipped tags. On a finished round it means: completed with errors.
+function patrolBadgeHtml(st){
+  const n = st && st.skippedCps ? st.skippedCps.length : 0;
+  if (!n) return '';
+  const finished = st.status === 'completed' || st.status === 'completed_late';
+  const plural = n === 1 ? '' : 's';
+  const tip = finished
+    ? `Completed with errors: ${n} of ${st.totalCps} checkpoint${plural} skipped, not scanned`
+    : `${n} checkpoint${plural} skipped so far`;
+  return ` <span class="badge skipped" data-tip="${tip}">Skipped${n > 1 ? ' · ' + n : ''}</span>`;
 }
 function statusLabel(s){
   return { upcoming:'Upcoming', due_soon:'Due soon', active:'In progress', grace:'Grace period', late:'Late', completed:'Completed', completed_late:'Completed (late)', missed:'Missed' }[s] || s;

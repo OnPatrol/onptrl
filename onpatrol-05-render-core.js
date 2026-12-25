@@ -280,7 +280,7 @@ function computeSiteShiftStats(site){
       const st = instanceStatus(inst, now);
       shiftPatrols++;
       shiftTags += cpCount;
-      shiftTagsDone += Math.min(st.doneCps.length, cpCount);
+      shiftTagsDone += Math.min(st.scannedCps.length, cpCount);   // skipped tags are not scans
       if (st.status === 'completed' || st.status === 'completed_late') shiftPatrolsDone++;
     });
     const insts = generateInstances(sched, shiftStart, now).filter(i => i.expectedTime <= now);
@@ -292,7 +292,7 @@ function computeSiteShiftStats(site){
     });
   });
 
-  const acceptedTags = scans.filter(s => s.siteId === site.id && (s.result === 'ACCEPTED' || s.result === 'SKIPPED') && s.timestamp >= shiftStart).length;   // skipped tags are excused, so they count as done
+  const acceptedTags = scans.filter(s => s.siteId === site.id && s.result === 'ACCEPTED' && s.timestamp >= shiftStart).length;   // only real scans count; skipped tags do not
   const pct = expectedTags > 0 ? Math.min(100, (acceptedTags / expectedTags) * 100) : null;
   return { site, expectedTags, acceptedTags, expectedPatrols, completedPatrols, pct, shiftPatrols, shiftPatrolsDone, shiftTags, shiftTagsDone };
 }

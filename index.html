@@ -807,8 +807,8 @@
         <div class="field-label">By patrol / route</div>
         <div class="table-scroll">
           <table>
-            <thead><tr><th>Site</th><th>Route</th><th>Scheduled</th><th>On time</th><th>Late</th><th>Missed</th><th>On-time %</th></tr></thead>
-            <tbody id="reportByRouteBody"><tr><td colspan="7" style="font-family:var(--sans); color:var(--muted);">Run a report to see results.</td></tr></tbody>
+            <thead><tr><th>Site</th><th>Route</th><th>Scheduled</th><th>On time</th><th>Late</th><th>Missed</th><th>With skips</th><th>On-time %</th></tr></thead>
+            <tbody id="reportByRouteBody"><tr><td colspan="8" style="font-family:var(--sans); color:var(--muted);">Run a report to see results.</td></tr></tbody>
           </table>
         </div>
 
@@ -1297,7 +1297,7 @@
 <div class="qr-modal-bg" id="skipTagModalBg">
   <div class="detail-modal" style="max-width:420px;">
     <h2 style="margin:0 0 4px; font-size:16px;">Skip this checkpoint?</h2>
-    <div class="result-meta" style="margin-bottom:12px; font-family:var(--sans);">The control room is alerted and the checkpoint counts as done. Choose why.</div>
+    <div class="result-meta" style="margin-bottom:12px; font-family:var(--sans);">The control room is alerted and this round is marked completed with errors. Choose why.</div>
     <div id="skipTagCheckpoint" style="font-family:var(--mono); font-size:14px; font-weight:600; margin-bottom:12px;"></div>
     <div id="skipTagSelectWrap" style="display:none; margin-bottom:12px;">
       <div class="field-label" style="margin-top:0;">Checkpoint</div>

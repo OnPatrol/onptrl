@@ -1,6 +1,6 @@
 // ---------------- Skip a checkpoint (tag damaged / missing / blocked / not responding) ----------------
-// A skip is saved like a scan (result SKIPPED + the reason), so it works offline too and every patrol
-// calculation treats the tag as excused. The database raises the orange "tag skipped" alert for the
+// A skip is saved like a scan (result SKIPPED + the reason), so it works offline too. It lets the round finish,
+// but it is NOT counted as a scan - the round shows a "Skipped" badge and counts as completed with errors. The database raises the orange "tag skipped" alert for the
 // control room (it clears itself after an hour, like the green ones).
 let skipModalState = { qrId: null, reason: null, busy: false };
 

@@ -378,16 +378,19 @@ async function computeReport(){
     relevantScheds.forEach(sched => {
       const insts = generateInstances(sched, winStart, winEnd);
       insts.forEach(inst => {
-        const st = instanceStatus(inst, now).status;
+        const full = instanceStatus(inst, now);
+        const st = full.status;
         if (!['completed','completed_late','missed'].includes(st)) return; // not yet resolved
+        const skippedN = st === 'missed' ? 0 : full.skippedCps.length;      // finished rounds with skipped tags = completed with errors
         const r = routes.find(rt => rt.id === inst.routeId);
         if (!r) return;
         const site = sites.find(s => s.id === r.siteId);
         const key = r.id;
         if (!byRoute[key]){
-          byRoute[key] = { routeId: r.id, routeName: r.name, siteName: site ? site.name : '—', scheduled: 0, onTime: 0, late: 0, missed: 0 };
+          byRoute[key] = { routeId: r.id, routeName: r.name, siteName: site ? site.name : '—', scheduled: 0, onTime: 0, late: 0, missed: 0, withErrors: 0 };
         }
         byRoute[key].scheduled++;
+        if (skippedN) byRoute[key].withErrors++;
         if (st === 'completed') byRoute[key].onTime++;
         else if (st === 'completed_late') byRoute[key].late++;
         else if (st === 'missed') byRoute[key].missed++;
@@ -410,6 +413,7 @@ async function computeReport(){
           routeName: r.name,
           expectedTime: inst.expectedTime,
           status: st,
+          skipped: skippedN,
           checkpoints: cpDetail
         });
       });
@@ -420,9 +424,9 @@ async function computeReport(){
 
   const rows = Object.values(byRoute).sort((a,b) => a.siteName.localeCompare(b.siteName) || a.routeName.localeCompare(b.routeName));
   const summary = rows.reduce((acc, r) => {
-    acc.scheduled += r.scheduled; acc.onTime += r.onTime; acc.late += r.late; acc.missed += r.missed;
+    acc.scheduled += r.scheduled; acc.onTime += r.onTime; acc.late += r.late; acc.missed += r.missed; acc.withErrors += r.withErrors;
     return acc;
-  }, { scheduled: 0, onTime: 0, late: 0, missed: 0 });
+  }, { scheduled: 0, onTime: 0, late: 0, missed: 0, withErrors: 0 });
 
   detail.sort((a,b) => a.expectedTime - b.expectedTime);
 
@@ -440,6 +444,9 @@ function reportCpLabel(cp){
     : (cp.scannedAt != null ? new Date(cp.scannedAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', hour12: false}) : 'not scanned');
   return `${escapeHtmlForPrint(cp.name)} — ${what}`;
 }
+function reportStatusText(d){
+  return statusLabel(d.status) + (d.skipped ? ` — with errors (${d.skipped} skipped)` : '');
+}
 function renderReport(){
   const summary = lastReportSummary;
   document.getElementById('repScheduled').textContent = summary.scheduled;
@@ -447,18 +454,18 @@ function renderReport(){
   document.getElementById('repLate').textContent = summary.late;
   document.getElementById('repMissed').textContent = summary.missed;
   const pct = summary.scheduled ? Math.round((summary.onTime / summary.scheduled) * 100) : 0;
-  document.getElementById('repOnTimePct').textContent = summary.scheduled ? `${pct}% completed on time overall` : 'No resolved patrols in this range yet.';
+  document.getElementById('repOnTimePct').textContent = summary.scheduled ? `${pct}% completed on time overall${summary.withErrors ? ' · ' + summary.withErrors + ' completed with skipped tags' : ''}` : 'No resolved patrols in this range yet.';
 
   const body = document.getElementById('reportByRouteBody');
   body.innerHTML = lastReportRows.length ? lastReportRows.map(r => {
     const rp = r.scheduled ? Math.round((r.onTime / r.scheduled) * 100) : 0;
-    return `<tr><td style="font-family:var(--sans);">${escapeHtmlForPrint(r.siteName)}</td><td style="font-family:var(--sans);">${escapeHtmlForPrint(r.routeName)}</td><td>${r.scheduled}</td><td>${r.onTime}</td><td>${r.late}</td><td>${r.missed}</td><td>${rp}%</td></tr>`;
-  }).join('') : '<tr><td colspan="7" style="font-family:var(--sans); color:var(--muted);">No resolved patrols in this range.</td></tr>';
+    return `<tr><td style="font-family:var(--sans);">${escapeHtmlForPrint(r.siteName)}</td><td style="font-family:var(--sans);">${escapeHtmlForPrint(r.routeName)}</td><td>${r.scheduled}</td><td>${r.onTime}</td><td>${r.late}</td><td>${r.missed}</td><td>${r.withErrors || 0}</td><td>${rp}%</td></tr>`;
+  }).join('') : '<tr><td colspan="8" style="font-family:var(--sans); color:var(--muted);">No resolved patrols in this range.</td></tr>';
 
   const detailBody = document.getElementById('reportDetailBody');
   detailBody.innerHTML = lastReportDetail.length ? lastReportDetail.map(d => {
     const cpText = d.checkpoints.map(reportCpLabel).join('<br>');
-    return `<tr><td style="font-family:var(--sans);">${escapeHtmlForPrint(d.siteName)}</td><td style="font-family:var(--sans);">${escapeHtmlForPrint(d.routeName)}</td><td>${new Date(d.expectedTime).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', hour12: false})}</td><td>${statusLabel(d.status)}</td><td style="font-family:var(--sans);">${cpText}</td></tr>`;
+    return `<tr><td style="font-family:var(--sans);">${escapeHtmlForPrint(d.siteName)}</td><td style="font-family:var(--sans);">${escapeHtmlForPrint(d.routeName)}</td><td>${new Date(d.expectedTime).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', hour12: false})}</td><td>${reportStatusText(d)}</td><td style="font-family:var(--sans);">${cpText}</td></tr>`;
   }).join('') : '<tr><td colspan="5" style="font-family:var(--sans); color:var(--muted);">No resolved patrols in this range.</td></tr>';
 
   renderReportCharts();
@@ -606,16 +613,16 @@ document.getElementById('downloadReportBtn').addEventListener('click', async () 
   const pct = s.scheduled ? Math.round((s.onTime / s.scheduled) * 100) : 0;
   const aoa = [
     ['OnPatrol report'], ['Site', siteLabel], ['From', from], ['To', to], [],
-    ['Scheduled', 'On time', 'Late', 'Missed', 'On-time %'],
-    [s.scheduled, s.onTime, s.late, s.missed, pct + '%'], [],
-    ['Site', 'Route', 'Scheduled', 'On time', 'Late', 'Missed', 'On-time %']
+    ['Scheduled', 'On time', 'Late', 'Missed', 'Completed with skipped tags', 'On-time %'],
+    [s.scheduled, s.onTime, s.late, s.missed, s.withErrors, pct + '%'], [],
+    ['Site', 'Route', 'Scheduled', 'On time', 'Late', 'Missed', 'With skipped tags', 'On-time %']
   ];
   lastReportRows.forEach(r => {
     const rp = r.scheduled ? Math.round((r.onTime / r.scheduled) * 100) : 0;
-    aoa.push([r.siteName, r.routeName, r.scheduled, r.onTime, r.late, r.missed, rp + '%']);
+    aoa.push([r.siteName, r.routeName, r.scheduled, r.onTime, r.late, r.missed, r.withErrors || 0, rp + '%']);
   });
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!cols'] = [{ wch: 20 },{ wch: 20 },{ wch: 11 },{ wch: 9 },{ wch: 8 },{ wch: 9 },{ wch: 11 }];
+  ws['!cols'] = [{ wch: 20 },{ wch: 20 },{ wch: 11 },{ wch: 9 },{ wch: 8 },{ wch: 9 },{ wch: 18 },{ wch: 11 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Patrol report');
   XLSX.writeFile(wb, `patrol-report_${from}_to_${to}.xlsx`);
@@ -643,12 +650,12 @@ document.getElementById('printPdfReportBtn').addEventListener('click', async () 
 
     const byRouteRows = lastReportRows.map(r => {
       const rp = r.scheduled ? Math.round((r.onTime / r.scheduled) * 100) : 0;
-      return `<tr><td>${escapeHtmlForPrint(r.siteName)}</td><td>${escapeHtmlForPrint(r.routeName)}</td><td>${r.scheduled}</td><td>${r.onTime}</td><td>${r.late}</td><td>${r.missed}</td><td>${rp}%</td></tr>`;
-    }).join('') || '<tr><td colspan="7" class="empty-row">No resolved patrols in this range.</td></tr>';
+      return `<tr><td>${escapeHtmlForPrint(r.siteName)}</td><td>${escapeHtmlForPrint(r.routeName)}</td><td>${r.scheduled}</td><td>${r.onTime}</td><td>${r.late}</td><td>${r.missed}</td><td>${r.withErrors || 0}</td><td>${rp}%</td></tr>`;
+    }).join('') || '<tr><td colspan="8" class="empty-row">No resolved patrols in this range.</td></tr>';
 
     const detailRows = lastReportDetail.map(d => {
       const cpText = d.checkpoints.map(reportCpLabel).join('<br>');
-      return `<tr><td>${escapeHtmlForPrint(d.siteName)}</td><td>${escapeHtmlForPrint(d.routeName)}</td><td>${new Date(d.expectedTime).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', hour12: false})}</td><td>${statusLabel(d.status)}</td><td>${cpText}</td></tr>`;
+      return `<tr><td>${escapeHtmlForPrint(d.siteName)}</td><td>${escapeHtmlForPrint(d.routeName)}</td><td>${new Date(d.expectedTime).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', hour12: false})}</td><td>${reportStatusText(d)}</td><td>${cpText}</td></tr>`;
     }).join('') || '<tr><td colspan="5" class="empty-row">No resolved patrols in this range.</td></tr>';
 
     const positionAlertRows = lastReportPositionAlerts.map(a => `
@@ -721,7 +728,7 @@ document.getElementById('printPdfReportBtn').addEventListener('click', async () 
 
   <h2>By patrol / route</h2>
   <table>
-    <thead><tr><th>Site</th><th>Route</th><th>Scheduled</th><th>On time</th><th>Late</th><th>Missed</th><th>On-time %</th></tr></thead>
+    <thead><tr><th>Site</th><th>Route</th><th>Scheduled</th><th>On time</th><th>Late</th><th>Missed</th><th>With skips</th><th>On-time %</th></tr></thead>
     <tbody>${byRouteRows}</tbody>
   </table>
 

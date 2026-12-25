@@ -296,16 +296,19 @@ async function sweepPatrolInstanceNotifications(){
   schedules.filter(isScheduleLive).forEach(sched => {
     const insts = generateInstances(sched, windowStart, now);
     insts.forEach(inst => {
-      const st = instanceStatus(inst, now).status;
+      const full = instanceStatus(inst, now);
+      const st = full.status;
+      const nSkip = full.skippedCps.length;
+      const skipNote = nSkip ? ` ${nSkip} of ${full.totalCps} checkpoint${nSkip === 1 ? '' : 's'} skipped (not scanned).` : '';
       const r = routes.find(rt => rt.id === inst.routeId);
       if (!r) return;
       const time = fmtClock(inst.expectedTime);
       if (st === 'missed'){
         rows.push({ site_id: r.siteId, route_id: r.id, kind: 'missed_patrol', severity: 'red', title: `${r.name} patrol missed`, detail: `${time} patrol · No checkpoint scans were logged in the patrol window.`, occurred_at: new Date(inst.expectedTime).toISOString(), auto_clear: false });
       } else if (st === 'completed_late'){
-        rows.push({ site_id: r.siteId, route_id: r.id, kind: 'late_patrol', severity: 'red', title: `${r.name} patrol finished late`, detail: `${time} patrol · Checkpoints were completed after the expected window.`, occurred_at: new Date(inst.expectedTime).toISOString(), auto_clear: false });
+        rows.push({ site_id: r.siteId, route_id: r.id, kind: 'late_patrol', severity: 'red', title: `${r.name} patrol finished late`, detail: `${time} patrol · Checkpoints were completed after the expected window.${skipNote}`, occurred_at: new Date(inst.expectedTime).toISOString(), auto_clear: false });
       } else if (st === 'completed'){
-        rows.push({ site_id: r.siteId, route_id: r.id, kind: 'success_patrol', severity: 'green', title: `${r.name} patrol completed on time`, detail: `${time} patrol · All checkpoints completed on time.`, occurred_at: new Date(inst.expectedTime).toISOString(), auto_clear: true });
+        rows.push({ site_id: r.siteId, route_id: r.id, kind: 'success_patrol', severity: 'green', title: nSkip ? `${r.name} patrol completed with errors` : `${r.name} patrol completed on time`, detail: nSkip ? `${time} patrol · Completed on time with errors.${skipNote}` : `${time} patrol · All checkpoints completed on time.`, occurred_at: new Date(inst.expectedTime).toISOString(), auto_clear: true });
       }
     });
   });
@@ -423,8 +426,8 @@ function openPatrolDetail(instId){
   document.getElementById('patrolDetailTitle').textContent =
     `${r ? r.name : '—'} · ${new Date(inst.expectedTime).toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', hour12: false})}`;
   document.getElementById('patrolDetailSub').innerHTML =
-    `<span class="status-pill ${st.status}">${statusLabel(st.status)}</span>
-     <span class="result-meta">${st.doneCps.length}/${st.totalCps} checkpoints · ${r && r.strictOrder ? 'strict order' : 'flexible order'} · ${inst.durationMinutes}m duration + ${inst.graceMinutes}m grace, concludes ${new Date(st.concludeAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', hour12: false})}</span>`;
+    `<span class="status-pill ${st.status}">${statusLabel(st.status)}</span>${patrolBadgeHtml(st)}
+     <span class="result-meta">${st.scannedCps.length}/${st.totalCps} scanned${st.skippedCps.length ? ' · ' + st.skippedCps.length + ' skipped' : ''} · ${r && r.strictOrder ? 'strict order' : 'flexible order'} · ${inst.durationMinutes}m duration + ${inst.graceMinutes}m grace, concludes ${new Date(st.concludeAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', hour12: false})}</span>`;
 
   const sequenceHtml = st.cpIds.map((id, i) => {
     const done = st.doneCps.includes(id);
@@ -484,9 +487,9 @@ function renderPatrolLists(upWrapId, pastBodyId){
           <div class="log-main">
             <div class="log-top">
               <span>${r ? r.name : '—'} · ${new Date(inst.expectedTime).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit', hour12: false})}</span>
-              <span class="status-pill ${st.status}">${statusLabel(st.status)}</span>
+              <span><span class="status-pill ${st.status}">${statusLabel(st.status)}</span>${patrolBadgeHtml(st)}</span>
             </div>
-            <div class="log-sub">${fmtCountdown(inst.expectedTime - now)} · ${st.doneCps.length}/${st.totalCps} checkpoints</div>
+            <div class="log-sub">${fmtCountdown(inst.expectedTime - now)} · ${st.scannedCps.length}/${st.totalCps} checkpoints</div>
           </div>
         </div>
       `;
@@ -507,8 +510,8 @@ function renderPatrolLists(upWrapId, pastBodyId){
         <tr data-patrol-detail="${inst.id}">
           <td>${fmtTs(inst.expectedTime)}</td>
           <td style="font-family:var(--sans);">${r ? r.name : '—'}</td>
-          <td class="progress-mini">${st.doneCps.length}/${st.totalCps}</td>
-          <td><span class="status-pill ${st.status}">${statusLabel(st.status)}</span></td>
+          <td class="progress-mini">${st.scannedCps.length}/${st.totalCps}</td>
+          <td><span class="status-pill ${st.status}">${statusLabel(st.status)}</span>${patrolBadgeHtml(st)}</td>
         </tr>
       `;
     }).join('') : '<tr><td colspan="4" style="font-family:var(--sans); color:var(--muted);">No past patrols in the last 24h yet.</td></tr>';
@@ -605,8 +608,10 @@ function renderGuardPatrolCard(){
 
   document.getElementById('guardPatrolRouteName').textContent = r ? r.name : '—';
   const statusEl = document.getElementById('guardPatrolStatus');
-  statusEl.className = 'status-pill ' + st.status;
-  statusEl.textContent = statusLabel(st.status);
+  const finishedWithErrors = st.skippedCps.length > 0 && (st.status === 'completed' || st.status === 'completed_late');
+  statusEl.className = 'status-pill ' + st.status + (st.skippedCps.length ? ' with-errors' : '');
+  statusEl.textContent = finishedWithErrors ? 'Completed with errors'
+    : statusLabel(st.status) + (st.skippedCps.length ? ` · ${st.skippedCps.length} skipped` : '');
 
   const countdownEl = document.getElementById('guardPatrolCountdown');
   const diff = inst.expectedTime - now;
@@ -650,12 +655,12 @@ function checkGuardNotifications(){
   if (now >= durationEnd && st.doneCps.length < st.totalCps && !notifiedLate.has(inst.id)){
     notifiedLate.add(inst.id);
     SOUND.lateReminder();
-    showToast('Patrol running long', `${st.doneCps.length}/${st.totalCps} checkpoints scanned — ${inst.graceMinutes}m grace period left before this round is concluded`, 'warn');
+    showToast('Patrol running long', `${st.scannedCps.length}/${st.totalCps} checkpoints scanned — ${inst.graceMinutes}m grace period left before this round is concluded`, 'warn');
   }
   if (now >= concludeAt && st.doneCps.length < st.totalCps && !notifiedMissed.has(inst.id)){
     notifiedMissed.add(inst.id);
     SOUND.lateReminder();
-    showToast('Patrol concluded — missed', `${st.doneCps.length}/${st.totalCps} checkpoints scanned. Any further tags for this round will be logged as late.`, 'danger');
+    showToast('Patrol concluded — missed', `${st.scannedCps.length}/${st.totalCps} checkpoints scanned. Any further tags for this round will be logged as late.`, 'danger');
   }
 }
 
