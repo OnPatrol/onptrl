@@ -561,11 +561,131 @@ function currentDutyRouteNextInstance(){
   return null;
 }
 
+// ---------------- "How that patrol went" (guard) ----------------
+// When a round finishes - or its time runs out with tags still missing - the guard sees a short summary for
+// two minutes: which tags were scanned (and when), which were skipped, and which were missed. It sits above
+// the scan buttons and never blocks scanning. It is triggered by its own check, not by the "current patrol"
+// card, because a finished round drops out of that card straight away.
+const PATROL_SUMMARY_MS = 120 * 1000;
+const patrolSummarySeen = new Set();
+let patrolSummaryState = null, patrolSummaryTimer = null;
+
+function buildPatrolSummary(inst, kind){
+  const st = instanceStatus(inst, nowMs());
+  const r = routes.find(x => x.id === inst.routeId);
+  const found = scansForInstance(inst);
+  const rows = st.cpIds.map(id => {
+    const cp = checkpoints.find(c => c.qrId === id);
+    const name = cp ? cp.name : id;
+    const acc = found.find(s => s.qrId === id && s.result === 'ACCEPTED');
+    if (acc) return { name, kind: 'scanned', at: acc.timestamp };
+    const skip = found.find(s => s.qrId === id && s.result === 'SKIPPED');
+    if (skip) return { name, kind: 'skipped', reason: skipReasonLabel(skip.skipReason) };
+    return { name, kind: 'missed' };
+  });
+  const scanned = rows.filter(x => x.kind === 'scanned').length;
+  const skipped = rows.filter(x => x.kind === 'skipped').length;
+  const missed = rows.filter(x => x.kind === 'missed');
+  let label, cls;
+  if (!missed.length){
+    const late = st.status === 'completed_late';
+    label = skipped ? (late ? 'Completed late, with errors' : 'Completed with errors') : (late ? 'Completed late' : 'Completed on time');
+    cls = (late ? 'completed_late' : 'completed') + (skipped ? ' with-errors' : '');
+  } else if (!scanned && !skipped){
+    label = 'Missed — nothing scanned'; cls = 'missed';
+  } else {
+    label = `Ended — ${missed.length} tag${missed.length === 1 ? '' : 's'} missed`; cls = 'missed';
+  }
+  return {
+    title: `${r ? r.name : 'Patrol'} · ${fmtClock(inst.expectedTime)}`,
+    label, cls, rows, scanned, skipped, missedNames: missed.map(x => x.name), total: st.totalCps
+  };
+}
+function patrolSummaryHtml(s, leftSec){
+  const mm = Math.floor(leftSec / 60), ss = String(leftSec % 60).padStart(2, '0');
+  const parts = [`${s.scanned} of ${s.total} scanned`];
+  if (s.skipped) parts.push(`${s.skipped} skipped`);
+  if (s.missedNames.length) parts.push(`${s.missedNames.length} missed`);
+  const rowHtml = s.rows.map(x => {
+    const text = x.kind === 'scanned' ? `Scanned ${fmtClock(x.at)}`
+      : x.kind === 'skipped' ? `Skipped — ${escapeHtmlForPrint(x.reason)}` : 'Not scanned';
+    return `<li class="ps-row ${x.kind}"><span class="ps-dot"></span><span class="ps-name">${escapeHtmlForPrint(x.name)}</span><span class="ps-state">${text}</span></li>`;
+  }).join('');
+  return `
+    <div class="ps-head">
+      <div><div class="ps-title">How that patrol went</div><div class="ps-sub">${escapeHtmlForPrint(s.title)}</div></div>
+      <button type="button" class="btn ps-close" id="patrolSummaryClose">Close</button>
+    </div>
+    <div class="ps-result"><span class="status-pill ${s.cls}">${escapeHtmlForPrint(s.label)}</span> <span class="ps-counts">${parts.join(' · ')}</span></div>
+    ${s.missedNames.length ? `<div class="ps-missed">Missed: ${s.missedNames.map(escapeHtmlForPrint).join(', ')}</div>` : ''}
+    <ul class="ps-list">${rowHtml}</ul>
+    <div class="ps-foot"><span id="patrolSummaryTimer">Closing in ${mm}:${ss}</span><div class="ps-bar"><div id="patrolSummaryBar" style="width:${Math.max(0, Math.min(100, leftSec / 1.2))}%"></div></div></div>`;
+}
+function hidePatrolSummary(){
+  clearInterval(patrolSummaryTimer); patrolSummaryTimer = null; patrolSummaryState = null;
+  const card = document.getElementById('patrolSummaryCard');
+  if (card){ card.style.display = 'none'; card.innerHTML = ''; }
+}
+function tickPatrolSummary(){
+  if (!patrolSummaryState) return;
+  const left = patrolSummaryState.endsAt - nowMs();
+  if (left <= 0){ hidePatrolSummary(); return; }
+  const sec = Math.ceil(left / 1000);
+  const t = document.getElementById('patrolSummaryTimer');
+  if (t) t.textContent = `Closing in ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  const bar = document.getElementById('patrolSummaryBar');
+  if (bar) bar.style.width = Math.max(0, Math.min(100, left / (PATROL_SUMMARY_MS / 100))) + '%';
+}
+function showPatrolSummary(inst, kind, eventAt){
+  const card = document.getElementById('patrolSummaryCard');
+  if (!card) return;
+  const endsAt = eventAt + PATROL_SUMMARY_MS;
+  const left = Math.ceil((endsAt - nowMs()) / 1000);
+  if (left <= 0) return;
+  patrolSummaryState = { id: inst.id, kind, endsAt };
+  card.innerHTML = patrolSummaryHtml(buildPatrolSummary(inst, kind), left);
+  card.style.display = 'block';
+  document.getElementById('patrolSummaryClose').addEventListener('click', hidePatrolSummary);
+  clearInterval(patrolSummaryTimer);
+  patrolSummaryTimer = setInterval(tickPatrolSummary, 1000);
+}
+// Looks at the guard's recent rounds and opens the summary once per round, at the moment it ends.
+function checkPatrolSummary(){
+  if (!profile || !myAttendance) return;
+  const siteId = activeDutySiteId || guardSiteId;
+  if (!siteId) return;
+  const now = nowMs();
+  const routeIds = new Set(routes.filter(r => r.siteId === siteId).map(r => r.id));
+  schedules.filter(s => routeIds.has(s.routeId) && isScheduleLive(s)).forEach(sched => {
+    generateInstances(sched, now - 6 * 3600 * 1000, now).forEach(inst => {
+      const st = instanceStatus(inst, now);
+      if (!st.totalCps) return;
+      let kind = null, eventAt = 0;
+      if (st.doneCps.length >= st.totalCps){
+        kind = 'done'; eventAt = patrolCompletionTime(scansForInstance(inst), st.cpIds) || now;
+      } else if (now >= st.concludeAt && myAttendance.clockInAt <= st.concludeAt){
+        kind = 'ended'; eventAt = st.concludeAt;               // only for rounds the guard was actually on shift for
+      }
+      if (!kind) return;
+      const key = kind + ':' + inst.id;
+      if (patrolSummarySeen.has(key)) return;
+      patrolSummarySeen.add(key);
+      if (now - eventAt > PATROL_SUMMARY_MS) return;          // already over: don't ambush the guard with an old round
+      if (kind === 'done' && !notifiedPatrolComplete.has(inst.id)){
+        notifiedPatrolComplete.add(inst.id);
+        if (st.skippedCps.length) SOUND.patrolCompleteWithErrors(); else SOUND.patrolComplete();
+      }
+      showPatrolSummary(inst, kind, eventAt);
+    });
+  });
+}
+
 function renderGuardPatrolCard(){
   const card = document.getElementById('guardPatrolCard');
   if (!card) return;
 
   ensurePatrolAssignment(); // fire-and-forget — shows the modal itself if a round needs an answer
+  checkPatrolSummary();
 
   const gate = guardPatrolGate();
   const scanBtn = document.getElementById('manualScanBtn');

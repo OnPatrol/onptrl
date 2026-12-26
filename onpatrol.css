@@ -970,3 +970,27 @@ body.no-sidebar #view-guard .cam-box #manualScanStatus{position:fixed; left:12px
 /* ---- Skipped tags: a round with skips is completed with errors ---- */
 .status-pill.with-errors{background:var(--warn-dim); border-color:rgba(227,161,58,.3); color:var(--warn);}
 .status-pill + .badge.skipped{margin-left:6px;}
+
+/* ---- "How that patrol went" (guard) ---- */
+.patrol-summary{position:fixed; left:8px; right:8px; bottom:calc(72px + env(safe-area-inset-bottom, 0px)); z-index:45; max-width:520px; margin:0 auto; max-height:62vh; overflow-y:auto; padding:12px 14px; background:var(--panel-2); border:1px solid var(--border); border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.5); font-family:var(--sans);}
+.ps-head{display:flex; justify-content:space-between; align-items:flex-start; gap:10px;}
+.ps-title{font-size:14px; font-weight:700;}
+.ps-sub{font-size:12px; color:var(--muted); margin-top:1px;}
+.ps-close{width:auto; padding:5px 12px; font-size:12px;}
+.ps-result{display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:10px;}
+.ps-counts{font-size:12px; color:var(--muted);}
+.ps-missed{margin-top:8px; padding:7px 10px; border-radius:8px; background:var(--danger-dim); color:var(--danger); font-size:12.5px; font-weight:600;}
+.ps-list{list-style:none; margin:10px 0 0; padding:0;}
+.ps-row{display:flex; align-items:center; gap:9px; padding:7px 0; border-top:1px solid var(--border); font-size:13px;}
+.ps-row:first-child{border-top:0;}
+.ps-dot{flex:0 0 9px; width:9px; height:9px; border-radius:50%; background:var(--muted);}
+.ps-row.scanned .ps-dot{background:var(--success);}
+.ps-row.skipped .ps-dot{background:var(--warn);}
+.ps-row.missed .ps-dot{background:var(--danger);}
+.ps-name{flex:1 1 auto; min-width:0; font-weight:600; overflow-wrap:anywhere;}
+.ps-state{flex:0 0 auto; font-size:12px; color:var(--muted); text-align:right;}
+.ps-row.skipped .ps-state{color:var(--warn);}
+.ps-row.missed .ps-state{color:var(--danger); font-weight:600;}
+.ps-foot{margin-top:10px; font-size:11.5px; color:var(--muted);}
+.ps-bar{height:3px; margin-top:5px; background:var(--border); border-radius:2px; overflow:hidden;}
+.ps-bar > div{height:100%; background:var(--accent); transition:width 1s linear;}

@@ -3,7 +3,7 @@
    It never touches the OnPatrol database, login or realtime traffic — those always go straight to the network.
    Put this file next to index.html (same folder, served over https). */
 
-const VERSION = 'v14';   // bumped: skipped tags no longer count as scanned (v13: Refresh button + live schedule updates (v12 added Cloudflare Turnstile)
+const VERSION = 'v15';   // bumped: patrol summary for guards (v14: skipped tags no longer count as scanned (v13: Refresh button + live schedule updates (v12 added Cloudflare Turnstile)
 const SHELL = 'onpatrol-shell-' + VERSION;
 const LIBS = 'onpatrol-libs-' + VERSION;
 
