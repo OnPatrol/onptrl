@@ -909,7 +909,7 @@ function updateManageStepStatus(){
   mark('step-checkpoints', checkpoints.some(c => c.siteId === activeSiteId));
   const siteRouteIds = routes.filter(r => r.siteId === activeSiteId).map(r => r.id);
   mark('step-routes', siteRouteIds.length > 0);
-  mark('step-shift-staffing', siteShifts.some(sh => sh.siteId === activeSiteId));
+  mark('step-shift-staffing', siteShifts.some(sh => sh.siteId === activeSiteId && !sh.archived));
   mark('step-patrol-schedule', siteRouteIds.some(rid => schedules.some(sc => sc.routeId === rid)));
   mark('step-contacts', siteContacts.length > 0);
   mark('step-vehicles', siteVehicles.length > 0);

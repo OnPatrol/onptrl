@@ -333,7 +333,7 @@ function renderSiteShiftsTable(){
   if (!body) return;
   const site = sites.find(s => s.id === activeSiteId);
   if (label) label.textContent = site ? site.name : 'this site';
-  const rows = siteShifts.filter(s => s.siteId === activeSiteId);
+  const rows = siteShifts.filter(s => s.siteId === activeSiteId && !s.archived);   // removed shifts that have history stay in the database, just hidden here
   body.innerHTML = rows.length ? rows.map(s => `
     <tr${s.active === false ? ' style="opacity:0.55;"' : ''}>
       <td style="font-family:var(--sans); font-weight:600;">${s.name}${s.active === false ? ' <span class="result-meta">(off)</span>' : ''}</td>
@@ -346,7 +346,7 @@ function renderSiteShiftsTable(){
           <span class="slider-tog"></span>
         </label>
       </td>
-      <td><button class="del-btn" data-del-shift="${s.id}" aria-label="Delete shift"><i>&times;</i></button></td>
+      <td><button class="del-btn" data-del-shift="${s.id}" aria-label="Remove shift" data-tip="Remove shift"><i>&times;</i></button></td>
     </tr>
   `).join('') : '<tr><td colspan="6" style="font-family:var(--sans); color:var(--muted);">No shifts configured for this site yet.</td></tr>';
   body.querySelectorAll('.shift-active-toggle').forEach(tog => tog.addEventListener('change', async e => {
@@ -367,13 +367,49 @@ function renderSiteShiftsTable(){
   }));
   body.querySelectorAll('[data-del-shift]').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (!confirm('Delete this shift definition? Past attendance records are kept.')) return;
-      const { error } = await sb.from('site_shifts').delete().eq('id', btn.dataset.delShift);
-      if (error){ showToast('Could not delete shift', error.message, 'danger'); return; }
-      await loadSiteShifts();
-      renderSiteShiftsTable();
-      renderCoverageGrid('coverageGridAdmin');
-      renderCoverageGrid('coverageGridCtrl');
+      const id = btn.dataset.delShift;
+      const s = siteShifts.find(sh => sh.id === id);
+      if (!s) return;
+      btn.disabled = true;
+      try{
+        // A shift that has attendance or absence history is never erased: it is switched off and hidden
+        // ("archived"), so every past record and report keeps working. A shift with no history is deleted for good.
+        const count = (table, more) => {
+          let q = sb.from(table).select('id', { count: 'exact', head: true }).eq('shift_id', id);
+          return more ? more(q) : q;
+        };
+        const [att, abs, open] = await Promise.all([
+          count('attendance'), count('absences'), count('attendance', q => q.is('clock_out_at', null))
+        ]);
+        const failed = att.error || abs.error || open.error;
+        if (failed){ showToast('Could not check this shift', failed.message, 'danger'); return; }
+        if ((open.count || 0) > 0){
+          showToast('A guard is still clocked in', `Clock them out of "${s.name}" first, then remove the shift.`, 'warn');
+          return;
+        }
+        const hasHistory = (att.count || 0) + (abs.count || 0) > 0;
+        const ok = confirm(hasHistory
+          ? `Remove "${s.name}"? It has attendance history, so it will be switched off and hidden. Every past record and report is kept.`
+          : `Delete "${s.name}"? It has no history, so it is removed for good.`);
+        if (!ok) return;
+        let archive = hasHistory;
+        if (!hasHistory){
+          const { error } = await sb.from('site_shifts').delete().eq('id', id);
+          if (error && error.code === '23503') archive = true;      // history appeared in the meantime: keep it
+          else if (error){ showToast('Could not delete shift', error.message, 'danger'); return; }
+        }
+        if (archive){
+          const { error } = await sb.from('site_shifts').update({ active: false, archived: true }).eq('id', id);
+          if (error){ showToast('Could not remove shift', error.message, 'danger'); return; }
+        }
+        showToast(archive ? 'Shift removed' : 'Shift deleted', archive ? 'It is switched off and hidden. Its history is kept.' : '', 'success');
+        await loadSiteShifts();
+        renderSiteShiftsTable();
+        renderCoverageGrid('coverageGridAdmin');
+        renderCoverageGrid('coverageGridCtrl');
+      } finally {
+        btn.disabled = false;
+      }
     });
   });
 }

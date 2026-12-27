@@ -586,7 +586,7 @@ async function loadSiteShifts(){
   siteShifts = (data || []).map(s => ({
     id: s.id, siteId: s.site_id, name: s.name,
     startTime: (s.start_time || '00:00:00').slice(0,5), endTime: (s.end_time || '00:00:00').slice(0,5),
-    required: s.required_guards, active: s.active,
+    required: s.required_guards, active: s.active, archived: !!s.archived,
     daysOfWeek: s.days_of_week && s.days_of_week.length ? s.days_of_week : [0,1,2,3,4,5,6]
   }));
 }
