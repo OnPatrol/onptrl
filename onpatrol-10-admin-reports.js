@@ -30,6 +30,13 @@ document.getElementById('detectCpLocBtn').addEventListener('click', () => {
   );
 });
 
+const QR_ID_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // no 0/O/1/I so a printed tag is easy to read out
+function randomQrId(){
+  const bytes = new Uint32Array(8);
+  crypto.getRandomValues(bytes);
+  return 'CP-' + Array.from(bytes, n => QR_ID_ALPHABET[n % QR_ID_ALPHABET.length]).join('');
+}
+
 document.getElementById('addCpBtn').addEventListener('click', async () => {
   const name = document.getElementById('newCpName').value.trim();
   const lat = parseFloat(document.getElementById('newCpLat').value);
@@ -46,15 +53,19 @@ document.getElementById('addCpBtn').addEventListener('click', async () => {
     return;
   }
 
-  const maxNum = checkpoints.reduce((max, c) => {
-    const m = /^CP-(\d+)$/.exec(c.qrId);
-    return m ? Math.max(max, parseInt(m[1])) : max;
-  }, 0);
-  const qrId = 'CP-' + String(maxNum + 1).padStart(3, '0');
-
-  const { error } = await sb.from('checkpoints').insert({ site_id: activeSiteId, qr_id: qrId, name, lat, lng, radius_m: radius });
+  // Every tag needs an ID that is unique across ALL companies (the database enforces it), but this screen can only
+  // see its own company's tags - so counting up ("CP-002") eventually collides with someone else's tag.
+  // A short random code can't collide in practice, and if one ever does we simply try another.
+  let qrId = null, error = null;
+  for (let attempt = 0; attempt < 5; attempt++){
+    qrId = randomQrId();
+    ({ error } = await sb.from('checkpoints').insert({ site_id: activeSiteId, qr_id: qrId, name, lat, lng, radius_m: radius }));
+    if (!(error && error.code === '23505' && /qr_id/.test(error.message || ''))) break;   // saved, or a different problem
+  }
   if (error){
-    document.getElementById('detectCpStatus').textContent = 'Could not save — ' + error.message;
+    document.getElementById('detectCpStatus').textContent = (error.code === '23505' && /qr_id/.test(error.message || ''))
+      ? 'Could not create a unique tag ID. Please try again.'
+      : 'Could not save — ' + error.message;
     return;
   }
   document.getElementById('newCpName').value = '';
