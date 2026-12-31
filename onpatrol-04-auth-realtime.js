@@ -1011,6 +1011,17 @@ async function loadProfileAndApp(){
   auditSignIn();
   loadControllerAuditAccess();
   loadGuardSignOutAccess();
+  // Push notifications: only on the real Android app, and only once per page load
+  if (!session.offline && typeof setupPush === 'function' && !window.__pushStarted){
+    window.__pushStarted = true;
+    setupPush(async (token) => {
+      const { error } = await sb.from('device_tokens').upsert(
+        { user_id: session.user.id, fcm_token: token, platform: 'android' },
+        { onConflict: 'fcm_token' }
+      );
+      if (error) console.error('Could not save push token', error);
+    });
+  }
   if (!notificationInterval){
     notificationInterval = setInterval(() => {
       checkGuardNotifications();
